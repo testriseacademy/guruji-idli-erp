@@ -1,0 +1,1442 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// CORE INFRASTRUCTURE, RBAC & MULTI-BRANCH
+// ============================================================================
+
+enum BranchType {
+  CENTRAL_KITCHEN
+  OUTLET
+}
+
+enum RoleScope {
+  ALL
+  OWN_BRANCH
+  CENTRAL_KITCHEN
+}
+
+enum ErpModule {
+  DASHBOARD
+  PURCHASE
+  INVENTORY
+  PRODUCTION
+  BRANCH_KITCHEN
+  POS_SALES
+  RECONCILIATION
+  FINANCE
+  HR
+  CRM
+  QUALITY
+  BRANCHES
+  REPORTS
+  SETTINGS_RBAC
+}
+
+model Branch {
+  id          String     @id @default(cuid())
+  code        String     @unique
+  name        String
+  type        BranchType @default(OUTLET)
+  address     String
+  city        String
+  state       String     @default("Maharashtra")
+  stateCode   String     @default("27")
+  gstin       String?
+  phone       String
+  email       String?
+  managerName String?
+  isActive    Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  users                 User[]
+  inventoryBatches      InventoryBatch[]
+  stockMovements        StockMovement[]
+  purchaseRequests      PurchaseRequest[]
+  purchaseOrders        PurchaseOrder[]
+  goodsReceipts         GoodsReceipt[]
+  purchaseReturns       PurchaseReturn[]
+  wastageRecords        WastageRecord[]
+  transfersFrom         StockTransfer[]        @relation("TransferFromBranch")
+  transfersTo           StockTransfer[]        @relation("TransferToBranch")
+  stockVerifications    StockVerification[]
+  productionBatches     ProductionBatch[]
+  branchRequestsMade    BranchStockRequest[]   @relation("RequestingBranch")
+  branchRequestsTarget  BranchStockRequest[]   @relation("TargetCentralKitchen")
+  dispatchesFrom        DispatchChallan[]      @relation("DispatchFromBranch")
+  dispatchesTo          DispatchChallan[]      @relation("DispatchToBranch")
+  branchGoodsReceipts   BranchGoodsReceipt[]
+  salesOrders           SalesOrder[]
+  payments              Payment[]
+  dailyReconciliations  DailyReconciliation[]
+  expenses              Expense[]
+  ledgerTransactions    LedgerTransaction[]
+  employees             Employee[]
+  shiftSchedules        ShiftSchedule[]
+  attendanceRecords     AttendanceRecord[]
+  leaveRequests         LeaveRequest[]
+  payrollRecords        PayrollRecord[]
+  customers             Customer[]
+  customerFeedbacks     CustomerFeedback[]
+  complaints            Complaint[]
+  specialOffers         SpecialOffer[]
+  qualityChecks         QualityCheck[]
+  temperatureLogs       StorageTemperatureLog[]
+  cleaningSchedules     CleaningSchedule[]
+  equipmentMaintenances EquipmentMaintenance[]
+  auditLogs             AuditLog[]
+  odooConfigs           OdooIntegrationConfig[]
+  odooSyncLogs          OdooSyncLog[]
+}
+
+model Role {
+  id          String           @id @default(cuid())
+  code        String           @unique
+  name        String
+  description String?
+  scope       RoleScope        @default(OWN_BRANCH)
+  isSystem    Boolean          @default(true)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  permissions RolePermission[]
+  users       User[]
+}
+
+model RolePermission {
+  id         String    @id @default(cuid())
+  roleId     String
+  module     ErpModule
+  canView    Boolean   @default(false)
+  canCreate  Boolean   @default(false)
+  canEdit    Boolean   @default(false)
+  canDelete  Boolean   @default(false)
+  canApprove Boolean   @default(false)
+  canExport  Boolean   @default(false)
+
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, module])
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  phone        String?
+  passwordHash String
+  roleId       String
+  branchId     String?
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  role   Role    @relation(fields: [roleId], references: [id])
+  branch Branch? @relation(fields: [branchId], references: [id])
+
+  auditLogs               AuditLog[]
+  purchaseRequests        PurchaseRequest[]
+  purchaseOrdersCreated   PurchaseOrder[]       @relation("POCreatedBy")
+  purchaseOrdersApproved  PurchaseOrder[]       @relation("POApprovedBy")
+  goodsReceiptsReceived   GoodsReceipt[]
+  supplierPayments        SupplierPayment[]
+  purchaseReturns         PurchaseReturn[]
+  stockMovements          StockMovement[]
+  wastageRecords          WastageRecord[]
+  transfersInitiated      StockTransfer[]       @relation("TransferInitiatedBy")
+  transfersReceived       StockTransfer[]       @relation("TransferReceivedBy")
+  stockVerifications      StockVerification[]
+  productionBatches       ProductionBatch[]
+  fermentationRecords     FermentationRecord[]
+  requestsCreated         BranchStockRequest[]  @relation("BranchRequestCreatedBy")
+  requestsApproved        BranchStockRequest[]  @relation("BranchRequestApprovedBy")
+  dispatchesCreated       DispatchChallan[]
+  branchReceipts          BranchGoodsReceipt[]
+  salesOrders             SalesOrder[]
+  paymentsReceived        Payment[]
+  reconciliationsSub      DailyReconciliation[] @relation("ReconciliationSubmittedBy")
+  reconciliationsApp      DailyReconciliation[] @relation("ReconciliationApprovedBy")
+  expensesRecorded        Expense[]
+  ledgerTransactions      LedgerTransaction[]
+  leaveApprovals          LeaveRequest[]
+  attendanceMarked        AttendanceRecord[]    @relation("AttendanceMarkedBy")
+  attendanceApprovals     AttendanceRecord[]    @relation("AttendanceApprovedBy")
+  payrollsGenerated       PayrollRecord[]
+  complaintsAssigned      Complaint[]
+  campaignsSent           PromotionalCampaignLog[]
+  qualityChecks           QualityCheck[]
+  temperatureLogs         StorageTemperatureLog[]
+  cleaningVerifications   CleaningSchedule[]
+  employeeProfile         Employee?
+  odooSyncLogs            OdooSyncLog[]
+
+  @@index([roleId])
+  @@index([branchId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  userEmail  String
+  roleName   String
+  branchId   String?
+  module     String
+  action     String
+  entityType String
+  entityId   String
+  summary    String
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
+
+  @@index([module, createdAt])
+  @@index([branchId, createdAt])
+  @@index([userId, createdAt])
+}
+
+// ============================================================================
+// MODULE 1: PURCHASE MANAGEMENT & SUPPLIERS
+// ============================================================================
+
+enum PurchaseRequestStatus {
+  OPEN
+  APPROVED
+  ORDERED
+  CANCELLED
+}
+
+enum PurchaseOrderStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  CANCELLED
+}
+
+enum QualityOutcome {
+  PASS
+  CONDITIONAL_PASS
+  FAIL
+}
+
+enum PaymentMode {
+  CASH
+  UPI
+  BANK_TRANSFER
+  CARD
+  CHEQUE
+  ONLINE_WALLET
+}
+
+model Supplier {
+  id                 String   @id @default(cuid())
+  code               String   @unique
+  name               String
+  contactPerson      String
+  phone              String
+  email              String?
+  address            String
+  city               String   @default("Pune")
+  stateCode          String   @default("27")
+  gstin              String?
+  paymentTermsDays   Int      @default(15)
+  qualityRating      Decimal  @default(4.5) @db.Decimal(3, 2)
+  outstandingBalance Decimal  @default(0) @db.Decimal(14, 2)
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  purchaseOrders   PurchaseOrder[]
+  supplierPayments SupplierPayment[]
+  purchaseReturns  PurchaseReturn[]
+  qualityChecks    QualityCheck[]
+}
+
+model RawMaterial {
+  id            String   @id @default(cuid())
+  sku           String   @unique
+  name          String
+  category      String
+  unit          String
+  minStockLevel Decimal  @db.Decimal(12, 3)
+  reorderQty    Decimal  @db.Decimal(12, 3)
+  standardCost  Decimal  @db.Decimal(12, 2)
+  gstRate       Decimal  @default(0) @db.Decimal(5, 2)
+  shelfLifeDays Int      @default(90)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  purchaseRequestItems PurchaseRequestItem[]
+  purchaseOrderItems   PurchaseOrderItem[]
+  goodsReceiptItems    GoodsReceiptItem[]
+  purchaseReturns      PurchaseReturn[]
+  inventoryBatches     InventoryBatch[]
+  stockMovements       StockMovement[]
+  wastageRecords       WastageRecord[]
+  recipeIngredients    RecipeIngredient[]
+  productionUsages     ProductionMaterialUsage[]
+  qualityChecks        QualityCheck[]
+}
+
+model PurchaseRequest {
+  id            String                @id @default(cuid())
+  requestNumber String                @unique
+  branchId      String
+  requestedById String
+  status        PurchaseRequestStatus @default(OPEN)
+  priority      String                @default("NORMAL")
+  autoGenerated Boolean               @default(false)
+  notes         String?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+
+  branch         Branch                @relation(fields: [branchId], references: [id])
+  requestedBy    User                  @relation(fields: [requestedById], references: [id])
+  items          PurchaseRequestItem[]
+  purchaseOrders PurchaseOrder[]
+
+  @@index([branchId, status])
+}
+
+model PurchaseRequestItem {
+  id                String  @id @default(cuid())
+  purchaseRequestId String
+  rawMaterialId     String
+  currentStock      Decimal @db.Decimal(12, 3)
+  requestedQty      Decimal @db.Decimal(12, 3)
+  unit              String
+  estimatedRate     Decimal @db.Decimal(12, 2)
+
+  purchaseRequest PurchaseRequest @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
+  rawMaterial     RawMaterial     @relation(fields: [rawMaterialId], references: [id])
+}
+
+model PurchaseOrder {
+  id                   String              @id @default(cuid())
+  poNumber             String              @unique
+  supplierId           String
+  branchId             String
+  purchaseRequestId    String?
+  createdById          String
+  approvedById         String?
+  orderDate            DateTime            @default(now())
+  expectedDeliveryDate DateTime?
+  status               PurchaseOrderStatus @default(PENDING_APPROVAL)
+  subtotal             Decimal             @default(0) @db.Decimal(14, 2)
+  cgstAmount           Decimal             @default(0) @db.Decimal(14, 2)
+  sgstAmount           Decimal             @default(0) @db.Decimal(14, 2)
+  igstAmount           Decimal             @default(0) @db.Decimal(14, 2)
+  totalAmount          Decimal             @default(0) @db.Decimal(14, 2)
+  paidAmount           Decimal             @default(0) @db.Decimal(14, 2)
+  notes                String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  supplier        Supplier          @relation(fields: [supplierId], references: [id])
+  branch          Branch            @relation(fields: [branchId], references: [id])
+  purchaseRequest PurchaseRequest?  @relation(fields: [purchaseRequestId], references: [id])
+  createdBy       User              @relation("POCreatedBy", fields: [createdById], references: [id])
+  approvedBy      User?             @relation("POApprovedBy", fields: [approvedById], references: [id])
+  items           PurchaseOrderItem[]
+  goodsReceipts   GoodsReceipt[]
+  payments        SupplierPayment[]
+  returns         PurchaseReturn[]
+
+  @@index([supplierId, status])
+  @@index([branchId, orderDate])
+}
+
+model PurchaseOrderItem {
+  id              String  @id @default(cuid())
+  purchaseOrderId String
+  rawMaterialId   String
+  orderedQty      Decimal @db.Decimal(12, 3)
+  receivedQty     Decimal @default(0) @db.Decimal(12, 3)
+  unitPrice       Decimal @db.Decimal(12, 2)
+  gstRate         Decimal @default(0) @db.Decimal(5, 2)
+  taxAmount       Decimal @default(0) @db.Decimal(12, 2)
+  lineTotal       Decimal @db.Decimal(14, 2)
+
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  rawMaterial   RawMaterial        @relation(fields: [rawMaterialId], references: [id])
+  receiptItems  GoodsReceiptItem[]
+}
+
+model GoodsReceipt {
+  id                   String         @id @default(cuid())
+  grnNumber            String         @unique
+  purchaseOrderId      String
+  branchId             String
+  receivedById         String
+  supplierInvoiceNo    String
+  supplierInvoiceDate  DateTime?
+  invoiceAttachmentUrl String?
+  qualityStatus        QualityOutcome @default(PASS)
+  qualityNotes         String?
+  totalReceivedAmount  Decimal        @default(0) @db.Decimal(14, 2)
+  receivedAt           DateTime       @default(now())
+
+  purchaseOrder PurchaseOrder      @relation(fields: [purchaseOrderId], references: [id])
+  branch        Branch             @relation(fields: [branchId], references: [id])
+  receivedBy    User               @relation(fields: [receivedById], references: [id])
+  items         GoodsReceiptItem[]
+  returns       PurchaseReturn[]
+
+  @@index([branchId, receivedAt])
+}
+
+model GoodsReceiptItem {
+  id             String    @id @default(cuid())
+  goodsReceiptId String
+  poItemId       String?
+  rawMaterialId  String
+  orderedQty     Decimal   @db.Decimal(12, 3)
+  receivedQty    Decimal   @db.Decimal(12, 3)
+  acceptedQty    Decimal   @db.Decimal(12, 3)
+  rejectedQty    Decimal   @default(0) @db.Decimal(12, 3)
+  unitPrice      Decimal   @db.Decimal(12, 2)
+  batchNo        String
+  expiryDate     DateTime?
+  qcNotes        String?
+
+  goodsReceipt GoodsReceipt       @relation(fields: [goodsReceiptId], references: [id], onDelete: Cascade)
+  poItem       PurchaseOrderItem? @relation(fields: [poItemId], references: [id])
+  rawMaterial  RawMaterial        @relation(fields: [rawMaterialId], references: [id])
+}
+
+model PurchaseReturn {
+  id              String   @id @default(cuid())
+  returnNumber    String   @unique
+  goodsReceiptId  String?
+  purchaseOrderId String?
+  supplierId      String
+  branchId        String
+  rawMaterialId   String
+  batchNo         String?
+  returnQty       Decimal  @db.Decimal(12, 3)
+  unitPrice       Decimal  @db.Decimal(12, 2)
+  taxAmount       Decimal  @default(0) @db.Decimal(12, 2)
+  totalAmount     Decimal  @db.Decimal(14, 2)
+  reason          String
+  debitNoteNo     String?
+  createdById     String
+  createdAt       DateTime @default(now())
+
+  goodsReceipt  GoodsReceipt?  @relation(fields: [goodsReceiptId], references: [id])
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  supplier      Supplier       @relation(fields: [supplierId], references: [id])
+  branch        Branch         @relation(fields: [branchId], references: [id])
+  rawMaterial   RawMaterial    @relation(fields: [rawMaterialId], references: [id])
+  createdBy     User           @relation(fields: [createdById], references: [id])
+}
+
+model SupplierPayment {
+  id              String      @id @default(cuid())
+  paymentNumber   String      @unique
+  supplierId      String
+  purchaseOrderId String?
+  amount          Decimal     @db.Decimal(14, 2)
+  paymentMode     PaymentMode
+  referenceNo     String?
+  paymentDate     DateTime    @default(now())
+  notes           String?
+  recordedById    String
+  createdAt       DateTime    @default(now())
+
+  supplier      Supplier       @relation(fields: [supplierId], references: [id])
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id])
+  recordedBy    User           @relation(fields: [recordedById], references: [id])
+
+  @@index([supplierId, paymentDate])
+}
+
+// ============================================================================
+// MODULE 2: INVENTORY MANAGEMENT & PRODUCTS
+// ============================================================================
+
+enum InventoryItemType {
+  RAW_MATERIAL
+  FINISHED_PRODUCT
+}
+
+enum BatchStatus {
+  ACTIVE
+  EXPIRED
+  DEPLETED
+  QUARANTINE
+}
+
+enum MovementType {
+  PURCHASE_IN
+  PURCHASE_RETURN_OUT
+  PRODUCTION_RAW_OUT
+  PRODUCTION_FG_IN
+  TRANSFER_OUT
+  TRANSFER_IN
+  DISPATCH_OUT
+  BRANCH_GRN_IN
+  SALE_OUT
+  WASTAGE_OUT
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  REVERSAL
+}
+
+model Product {
+  id                       String   @id @default(cuid())
+  sku                      String   @unique
+  name                     String
+  category                 String
+  unit                     String
+  packSize                 Decimal  @default(1) @db.Decimal(10, 3)
+  sellingPrice             Decimal  @db.Decimal(12, 2)
+  costPrice                Decimal  @default(0) @db.Decimal(12, 2)
+  gstRate                  Decimal  @default(5) @db.Decimal(5, 2)
+  hsnCode                  String   @default("2106")
+  minStockLevel            Decimal  @default(10) @db.Decimal(12, 3)
+  shelfLifeDays            Int      @default(3)
+  isCentralKitchenProduced Boolean  @default(true)
+  isSellablePos            Boolean  @default(true)
+  isActive                 Boolean  @default(true)
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  inventoryBatches        InventoryBatch[]
+  stockMovements          StockMovement[]
+  wastageRecords          WastageRecord[]
+  recipes                 Recipe[]
+  productionBatches       ProductionBatch[]
+  branchRequestItems      BranchStockRequestItem[]
+  dispatchChallanItems    DispatchChallanItem[]
+  branchGoodsReceiptItems BranchGoodsReceiptItem[]
+  salesOrderItems         SalesOrderItem[]
+  dailyReconciliations    DailyReconciliation[]
+  qualityChecks           QualityCheck[]
+}
+
+model InventoryBatch {
+  id               String            @id @default(cuid())
+  branchId         String
+  itemType         InventoryItemType
+  rawMaterialId    String?
+  productId        String?
+  batchNo          String
+  quantityOnHand   Decimal           @db.Decimal(12, 3)
+  reservedQty      Decimal           @default(0) @db.Decimal(12, 3)
+  unitCost         Decimal           @db.Decimal(12, 2)
+  manufacturedDate DateTime?
+  expiryDate       DateTime?
+  status           BatchStatus       @default(ACTIVE)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  branch      Branch       @relation(fields: [branchId], references: [id])
+  rawMaterial RawMaterial? @relation(fields: [rawMaterialId], references: [id])
+  product     Product?     @relation(fields: [productId], references: [id])
+
+  movements      StockMovement[]
+  wastageRecords WastageRecord[]
+
+  @@index([branchId, itemType, status])
+  @@index([rawMaterialId])
+  @@index([productId])
+  @@index([expiryDate])
+}
+
+model StockMovement {
+  id             String            @id @default(cuid())
+  branchId       String
+  itemType       InventoryItemType
+  rawMaterialId  String?
+  productId      String?
+  batchId        String?
+  batchNo        String?
+  movementType   MovementType
+  quantityChange Decimal           @db.Decimal(12, 3)
+  unitCost       Decimal           @default(0) @db.Decimal(12, 2)
+  balanceAfter   Decimal           @db.Decimal(12, 3)
+  referenceType  String
+  referenceId    String
+  notes          String?
+  createdById    String
+  createdAt      DateTime          @default(now())
+
+  branch      Branch          @relation(fields: [branchId], references: [id])
+  rawMaterial RawMaterial?    @relation(fields: [rawMaterialId], references: [id])
+  product     Product?        @relation(fields: [productId], references: [id])
+  batch       InventoryBatch? @relation(fields: [batchId], references: [id])
+  createdBy   User            @relation(fields: [createdById], references: [id])
+
+  @@index([branchId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model WastageRecord {
+  id            String            @id @default(cuid())
+  branchId      String
+  itemType      InventoryItemType
+  rawMaterialId String?
+  productId     String?
+  batchId       String?
+  batchNo       String?
+  quantity      Decimal           @db.Decimal(12, 3)
+  unit          String
+  estimatedCost Decimal           @db.Decimal(12, 2)
+  stage         String
+  reason        String
+  recordedById  String
+  recordedAt    DateTime          @default(now())
+
+  branch      Branch          @relation(fields: [branchId], references: [id])
+  rawMaterial RawMaterial?    @relation(fields: [rawMaterialId], references: [id])
+  product     Product?        @relation(fields: [productId], references: [id])
+  batch       InventoryBatch? @relation(fields: [batchId], references: [id])
+  recordedBy  User            @relation(fields: [recordedById], references: [id])
+
+  @@index([branchId, recordedAt])
+}
+
+model StockTransfer {
+  id             String    @id @default(cuid())
+  transferNumber String    @unique
+  fromBranchId   String
+  toBranchId     String
+  status         String    @default("INITIATED")
+  initiatedById  String
+  receivedById   String?
+  transferDate   DateTime  @default(now())
+  receivedAt     DateTime?
+  notes          String?
+
+  fromBranch  Branch              @relation("TransferFromBranch", fields: [fromBranchId], references: [id])
+  toBranch    Branch              @relation("TransferToBranch", fields: [toBranchId], references: [id])
+  initiatedBy User                @relation("TransferInitiatedBy", fields: [initiatedById], references: [id])
+  receivedBy  User?               @relation("TransferReceivedBy", fields: [receivedById], references: [id])
+  items       StockTransferItem[]
+}
+
+model StockTransferItem {
+  id              String            @id @default(cuid())
+  stockTransferId String
+  itemType        InventoryItemType
+  rawMaterialId   String?
+  productId       String?
+  itemName        String
+  batchNo         String?
+  sentQty         Decimal           @db.Decimal(12, 3)
+  receivedQty     Decimal?          @db.Decimal(12, 3)
+  unitCost        Decimal           @db.Decimal(12, 2)
+
+  stockTransfer StockTransfer @relation(fields: [stockTransferId], references: [id], onDelete: Cascade)
+}
+
+model StockVerification {
+  id                 String   @id @default(cuid())
+  verificationNumber String   @unique
+  branchId           String
+  verifiedById       String
+  verifiedAt         DateTime @default(now())
+  status             String   @default("APPROVED")
+  notes              String?
+
+  branch     Branch                  @relation(fields: [branchId], references: [id])
+  verifiedBy User                    @relation(fields: [verifiedById], references: [id])
+  items      StockVerificationItem[]
+}
+
+model StockVerificationItem {
+  id                String            @id @default(cuid())
+  verificationId    String
+  itemType          InventoryItemType
+  rawMaterialId     String?
+  productId         String?
+  itemName          String
+  systemQty         Decimal           @db.Decimal(12, 3)
+  physicalQty       Decimal           @db.Decimal(12, 3)
+  varianceQty       Decimal           @db.Decimal(12, 3)
+  varianceCost      Decimal           @db.Decimal(12, 2)
+  adjustmentApplied Boolean           @default(true)
+  reason            String?
+
+  verification StockVerification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+}
+
+// ============================================================================
+// MODULE 3: PRODUCTION MANAGEMENT (CENTRAL KITCHEN)
+// ============================================================================
+
+model Recipe {
+  id                      String   @id @default(cuid())
+  code                    String   @unique
+  productId               String
+  name                    String
+  standardYieldQty        Decimal  @db.Decimal(12, 3)
+  yieldUnit               String
+  targetPrepMinutes       Int      @default(45)
+  targetFermentationHours Decimal  @default(8) @db.Decimal(5, 2)
+  instructions            String?
+  isStandardized          Boolean  @default(true)
+  isActive                Boolean  @default(true)
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  product           Product            @relation(fields: [productId], references: [id])
+  ingredients       RecipeIngredient[]
+  productionBatches ProductionBatch[]
+}
+
+model RecipeIngredient {
+  id                  String  @id @default(cuid())
+  recipeId            String
+  rawMaterialId       String
+  quantityRequired    Decimal @db.Decimal(12, 3)
+  unit                String
+  wastageTolerancePct Decimal @default(2) @db.Decimal(5, 2)
+
+  recipe      Recipe      @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  rawMaterial RawMaterial @relation(fields: [rawMaterialId], references: [id])
+
+  @@unique([recipeId, rawMaterialId])
+}
+
+model ProductionBatch {
+  id                   String         @id @default(cuid())
+  batchNo              String         @unique
+  branchId             String
+  recipeId             String
+  productId            String
+  plannedQty           Decimal        @db.Decimal(12, 3)
+  actualProducedQty    Decimal        @db.Decimal(12, 3)
+  wastageQty           Decimal        @default(0) @db.Decimal(12, 3)
+  unit                 String
+  productionDate       DateTime       @default(now())
+  prepStartTime        DateTime?
+  prepEndTime          DateTime?
+  prepDurationMinutes  Int?
+  packagingStatus      String         @default("PACKED")
+  packedQty            Decimal        @default(0) @db.Decimal(12, 3)
+  packagingNotes       String?
+  qualityStatus        QualityOutcome @default(PASS)
+  totalRawMaterialCost Decimal        @default(0) @db.Decimal(14, 2)
+  unitProductionCost   Decimal        @default(0) @db.Decimal(12, 2)
+  branchRequestId      String?
+  supervisorId         String
+  notes                String?
+  createdAt            DateTime       @default(now())
+
+  branch              Branch                    @relation(fields: [branchId], references: [id])
+  recipe              Recipe                    @relation(fields: [recipeId], references: [id])
+  product             Product                   @relation(fields: [productId], references: [id])
+  supervisor          User                      @relation(fields: [supervisorId], references: [id])
+  branchRequest       BranchStockRequest?       @relation(fields: [branchRequestId], references: [id])
+  materialUsages      ProductionMaterialUsage[]
+  fermentationRecords FermentationRecord[]
+
+  @@index([branchId, productionDate])
+}
+
+model ProductionMaterialUsage {
+  id                String  @id @default(cuid())
+  productionBatchId String
+  rawMaterialId     String
+  batchNo           String?
+  plannedQty        Decimal @db.Decimal(12, 3)
+  actualUsedQty     Decimal @db.Decimal(12, 3)
+  unitCost          Decimal @db.Decimal(12, 2)
+  lineCost          Decimal @db.Decimal(14, 2)
+
+  productionBatch ProductionBatch @relation(fields: [productionBatchId], references: [id], onDelete: Cascade)
+  rawMaterial     RawMaterial     @relation(fields: [rawMaterialId], references: [id])
+}
+
+model FermentationRecord {
+  id                 String    @id @default(cuid())
+  productionBatchId  String
+  tankOrVesselNo     String
+  startTime          DateTime
+  endTime            DateTime?
+  ambientTempC       Decimal   @db.Decimal(5, 2)
+  batterTempC        Decimal   @db.Decimal(5, 2)
+  phStart            Decimal?  @db.Decimal(4, 2)
+  phEnd              Decimal?  @db.Decimal(4, 2)
+  riseRatio          String    @default("2.0x")
+  aromaTextureStatus String    @default("OPTIMAL")
+  checkedById        String
+  notes              String?
+  createdAt          DateTime  @default(now())
+
+  productionBatch ProductionBatch @relation(fields: [productionBatchId], references: [id], onDelete: Cascade)
+  checkedBy       User            @relation(fields: [checkedById], references: [id])
+}
+
+// ============================================================================
+// MODULE 4: BRANCH TO CENTRAL KITCHEN WORKFLOW
+// ============================================================================
+
+enum BranchRequestStatus {
+  PENDING
+  APPROVED
+  IN_PRODUCTION
+  PACKED
+  DISPATCHED
+  PARTIALLY_RECEIVED
+  DELIVERED
+  REJECTED
+}
+
+enum DispatchStatus {
+  PREPARING
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+  DISCREPANCY
+}
+
+model BranchStockRequest {
+  id               String              @id @default(cuid())
+  requestNumber    String              @unique
+  branchId         String
+  centralKitchenId String
+  requestedById    String
+  approvedById     String?
+  requestDate      DateTime            @default(now())
+  neededByDate     DateTime
+  dailySalesNote   String?
+  status           BranchRequestStatus @default(PENDING)
+  notes            String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  branch            Branch                   @relation("RequestingBranch", fields: [branchId], references: [id])
+  centralKitchen    Branch                   @relation("TargetCentralKitchen", fields: [centralKitchenId], references: [id])
+  requestedBy       User                     @relation("BranchRequestCreatedBy", fields: [requestedById], references: [id])
+  approvedBy        User?                    @relation("BranchRequestApprovedBy", fields: [approvedById], references: [id])
+  items             BranchStockRequestItem[]
+  productionBatches ProductionBatch[]
+  dispatchChallans  DispatchChallan[]
+
+  @@index([branchId, status])
+}
+
+model BranchStockRequestItem {
+  id                 String  @id @default(cuid())
+  requestId          String
+  productId          String
+  currentBranchStock Decimal @db.Decimal(12, 3)
+  requestedQty       Decimal @db.Decimal(12, 3)
+  approvedQty        Decimal? @db.Decimal(12, 3)
+  dispatchedQty      Decimal @default(0) @db.Decimal(12, 3)
+  receivedQty        Decimal @default(0) @db.Decimal(12, 3)
+  damagedQty         Decimal @default(0) @db.Decimal(12, 3)
+  missingQty         Decimal @default(0) @db.Decimal(12, 3)
+  unit               String
+
+  request BranchStockRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  product Product            @relation(fields: [productId], references: [id])
+}
+
+model DispatchChallan {
+  id              String         @id @default(cuid())
+  challanNumber   String         @unique
+  requestId       String?
+  fromBranchId    String
+  toBranchId      String
+  dispatchedById  String
+  vehicleNumber   String
+  driverName      String
+  driverPhone     String
+  dispatchTime    DateTime       @default(now())
+  expectedArrival DateTime?
+  status          DispatchStatus @default(DISPATCHED)
+  notes           String?
+  createdAt       DateTime       @default(now())
+
+  request      BranchStockRequest?  @relation(fields: [requestId], references: [id])
+  fromBranch   Branch               @relation("DispatchFromBranch", fields: [fromBranchId], references: [id])
+  toBranch     Branch               @relation("DispatchToBranch", fields: [toBranchId], references: [id])
+  dispatchedBy User                 @relation(fields: [dispatchedById], references: [id])
+  items        DispatchChallanItem[]
+  goodsReceipt BranchGoodsReceipt?
+
+  @@index([toBranchId, status])
+}
+
+model DispatchChallanItem {
+  id              String  @id @default(cuid())
+  challanId       String
+  productId       String
+  batchNo         String
+  dispatchedQty   Decimal @db.Decimal(12, 3)
+  unitCost        Decimal @db.Decimal(12, 2)
+  packedCondition String  @default("SEALED_CHILLED")
+
+  challan DispatchChallan @relation(fields: [challanId], references: [id], onDelete: Cascade)
+  product Product         @relation(fields: [productId], references: [id])
+}
+
+model BranchGoodsReceipt {
+  id                String   @id @default(cuid())
+  receiptNumber     String   @unique
+  challanId         String   @unique
+  branchId          String
+  receivedById      String
+  receivedAt        DateTime @default(now())
+  deliveryConfirmed Boolean  @default(true)
+  status            String   @default("RECEIVED")
+  notes             String?
+
+  challan    DispatchChallan          @relation(fields: [challanId], references: [id])
+  branch     Branch                   @relation(fields: [branchId], references: [id])
+  receivedBy User                     @relation(fields: [receivedById], references: [id])
+  items      BranchGoodsReceiptItem[]
+}
+
+model BranchGoodsReceiptItem {
+  id                   String  @id @default(cuid())
+  branchGoodsReceiptId String
+  productId            String
+  batchNo              String
+  dispatchedQty        Decimal @db.Decimal(12, 3)
+  receivedGoodQty      Decimal @db.Decimal(12, 3)
+  damagedQty           Decimal @default(0) @db.Decimal(12, 3)
+  missingQty           Decimal @default(0) @db.Decimal(12, 3)
+  remarks              String?
+
+  branchGoodsReceipt BranchGoodsReceipt @relation(fields: [branchGoodsReceiptId], references: [id], onDelete: Cascade)
+  product            Product            @relation(fields: [productId], references: [id])
+}
+
+// ============================================================================
+// MODULE 5: SALES / BILLING (POS) & BRANCH STOCK RECONCILIATION
+// ============================================================================
+
+enum OrderChannel {
+  COUNTER_DINE_IN
+  COUNTER_TAKEAWAY
+  ONLINE_SWIGGY
+  ONLINE_ZOMATO
+  ONLINE_DIRECT
+  ODOO_POS
+}
+
+model TaxConfig {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  cgstRate     Decimal  @db.Decimal(5, 2)
+  sgstRate     Decimal  @db.Decimal(5, 2)
+  igstRate     Decimal  @default(0) @db.Decimal(5, 2)
+  totalRate    Decimal  @db.Decimal(5, 2)
+  isInterState Boolean  @default(false)
+  isDefault    Boolean  @default(false)
+  caVerified   Boolean  @default(false)
+  notes        String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+}
+
+model SalesOrder {
+  id                    String       @id @default(cuid())
+  invoiceNumber         String       @unique
+  branchId              String
+  customerId            String?
+  cashierId             String
+  orderChannel          OrderChannel @default(COUNTER_DINE_IN)
+  externalOrderRef      String?
+  orderDate             DateTime     @default(now())
+  status                String       @default("COMPLETED")
+  subtotal              Decimal      @db.Decimal(14, 2)
+  discountAmount        Decimal      @default(0) @db.Decimal(12, 2)
+  taxableAmount         Decimal      @db.Decimal(14, 2)
+  cgstAmount            Decimal      @default(0) @db.Decimal(12, 2)
+  sgstAmount            Decimal      @default(0) @db.Decimal(12, 2)
+  igstAmount            Decimal      @default(0) @db.Decimal(12, 2)
+  totalAmount           Decimal      @db.Decimal(14, 2)
+  loyaltyPointsEarned   Int          @default(0)
+  loyaltyPointsRedeemed Int          @default(0)
+  notes                 String?
+  createdAt             DateTime     @default(now())
+
+  branch    Branch             @relation(fields: [branchId], references: [id])
+  customer  Customer?          @relation(fields: [customerId], references: [id])
+  cashier   User               @relation(fields: [cashierId], references: [id])
+  items     SalesOrderItem[]
+  payments  Payment[]
+  feedbacks CustomerFeedback[]
+
+  @@index([branchId, orderDate])
+  @@index([customerId])
+}
+
+model SalesOrderItem {
+  id           String  @id @default(cuid())
+  salesOrderId String
+  productId    String
+  productName  String
+  quantity     Decimal @db.Decimal(12, 3)
+  unitPrice    Decimal @db.Decimal(12, 2)
+  gstRate      Decimal @db.Decimal(5, 2)
+  cgstAmount   Decimal @default(0) @db.Decimal(12, 2)
+  sgstAmount   Decimal @default(0) @db.Decimal(12, 2)
+  igstAmount   Decimal @default(0) @db.Decimal(12, 2)
+  lineTotal    Decimal @db.Decimal(14, 2)
+
+  salesOrder SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  product    Product    @relation(fields: [productId], references: [id])
+}
+
+model Payment {
+  id            String      @id @default(cuid())
+  paymentNumber String      @unique
+  salesOrderId  String
+  branchId      String
+  amount        Decimal     @db.Decimal(14, 2)
+  paymentMode   PaymentMode
+  referenceNo   String?
+  paidAt        DateTime    @default(now())
+  receivedById  String
+
+  salesOrder SalesOrder @relation(fields: [salesOrderId], references: [id], onDelete: Cascade)
+  branch     Branch     @relation(fields: [branchId], references: [id])
+  receivedBy User       @relation(fields: [receivedById], references: [id])
+
+  @@index([branchId, paidAt])
+}
+
+model OdooIntegrationConfig {
+  id              String    @id @default(cuid())
+  branchId        String?
+  odooUrl         String
+  odooDb          String
+  odooUsername    String
+  odooApiKey      String
+  odooPosShopName String?
+  syncMode        String    @default("HYBRID")
+  isActive        Boolean   @default(true)
+  lastSyncedAt    DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  branch Branch? @relation(fields: [branchId], references: [id])
+}
+
+model OdooSyncLog {
+  id                    String   @id @default(cuid())
+  branchId              String?
+  sourceType            String
+  fetchedCount          Int      @default(0)
+  importedCount         Int      @default(0)
+  skippedDuplicateCount Int      @default(0)
+  errorCount            Int      @default(0)
+  status                String
+  summary               String
+  createdById           String
+  createdAt             DateTime @default(now())
+
+  branch    Branch? @relation(fields: [branchId], references: [id])
+  createdBy User    @relation(fields: [createdById], references: [id])
+}
+
+model DailyReconciliation {
+  id                   String   @id @default(cuid())
+  branchId             String
+  reconciliationDate   DateTime @db.Date
+  productId            String
+  openingStock         Decimal  @db.Decimal(12, 3)
+  goodsReceived        Decimal  @db.Decimal(12, 3)
+  salesConsumption     Decimal  @db.Decimal(12, 3)
+  wastage              Decimal  @db.Decimal(12, 3)
+  expectedClosingStock Decimal  @db.Decimal(12, 3)
+  actualPhysicalStock  Decimal  @db.Decimal(12, 3)
+  varianceQty          Decimal  @db.Decimal(12, 3)
+  varianceValue        Decimal  @db.Decimal(14, 2)
+  status               String   @default("SUBMITTED")
+  submittedById        String
+  approvedById         String?
+  notes                String?
+  createdAt            DateTime @default(now())
+
+  branch      Branch  @relation(fields: [branchId], references: [id])
+  product     Product @relation(fields: [productId], references: [id])
+  submittedBy User    @relation("ReconciliationSubmittedBy", fields: [submittedById], references: [id])
+  approvedBy  User?   @relation("ReconciliationApprovedBy", fields: [approvedById], references: [id])
+
+  @@unique([branchId, reconciliationDate, productId])
+}
+
+// ============================================================================
+// MODULE 6: FINANCE & ACCOUNTING MANAGEMENT
+// ============================================================================
+
+model Expense {
+  id            String      @id @default(cuid())
+  expenseNumber String      @unique
+  branchId      String
+  category      String
+  description   String
+  vendorName    String?
+  amount        Decimal     @db.Decimal(14, 2)
+  gstAmount     Decimal     @default(0) @db.Decimal(12, 2)
+  paymentMode   PaymentMode
+  referenceNo   String?
+  attachmentUrl String?
+  expenseDate   DateTime    @default(now())
+  status        String      @default("RECORDED")
+  recordedById  String
+  createdAt     DateTime    @default(now())
+
+  branch     Branch @relation(fields: [branchId], references: [id])
+  recordedBy User   @relation(fields: [recordedById], references: [id])
+
+  @@index([branchId, expenseDate])
+  @@index([category])
+}
+
+model LedgerTransaction {
+  id              String      @id @default(cuid())
+  entryNumber     String      @unique
+  branchId        String
+  transactionDate DateTime    @default(now())
+  entryType       String
+  category        String
+  amount          Decimal     @db.Decimal(14, 2)
+  taxComponent    Decimal     @default(0) @db.Decimal(12, 2)
+  paymentMode     PaymentMode
+  referenceType   String
+  referenceId     String
+  description     String
+  createdById     String
+  createdAt       DateTime    @default(now())
+
+  branch    Branch @relation(fields: [branchId], references: [id])
+  createdBy User   @relation(fields: [createdById], references: [id])
+
+  @@index([branchId, transactionDate])
+  @@index([entryType, category])
+}
+
+// ============================================================================
+// MODULE 7: EMPLOYEE MANAGEMENT & HR
+// ============================================================================
+
+model Employee {
+  id                 String   @id @default(cuid())
+  employeeCode       String   @unique
+  userId             String?  @unique
+  branchId           String
+  fullName           String
+  phone              String
+  email              String?
+  department         String
+  designation        String
+  joiningDate        DateTime @default(now())
+  salaryType         String   @default("MONTHLY")
+  baseSalary         Decimal  @db.Decimal(12, 2)
+  overtimeHourlyRate Decimal  @default(100) @db.Decimal(10, 2)
+  bankAccountNo      String?
+  ifscCode           String?
+  emergencyContact   String?
+  status             String   @default("ACTIVE")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  user              User?              @relation(fields: [userId], references: [id])
+  branch            Branch             @relation(fields: [branchId], references: [id])
+  shiftSchedules    ShiftSchedule[]
+  attendanceRecords AttendanceRecord[]
+  leaveRequests     LeaveRequest[]
+  payrollRecords    PayrollRecord[]
+
+  @@index([branchId, status])
+}
+
+model ShiftSchedule {
+  id         String   @id @default(cuid())
+  employeeId String
+  branchId   String
+  shiftDate  DateTime @db.Date
+  shiftName  String
+  startTime  String
+  endTime    String
+  notes      String?
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [branchId], references: [id])
+
+  @@index([branchId, shiftDate])
+}
+
+model AttendanceRecord {
+  id                String    @id @default(cuid())
+  employeeId        String
+  branchId          String
+  attendanceDate    DateTime  @db.Date
+  status            String
+  checkInTime       String?
+  checkOutTime      String?
+  overtimeHours     Decimal   @default(0) @db.Decimal(5, 2)
+  performanceRating Int?
+  remarks           String?
+  approvalStatus    String    @default("APPROVED")
+  isBackdated       Boolean   @default(false)
+  markedById        String?
+  approvedById      String?
+  approvedAt        DateTime?
+
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  branch     Branch   @relation(fields: [branchId], references: [id])
+  markedBy   User?    @relation("AttendanceMarkedBy", fields: [markedById], references: [id])
+  approvedBy User?    @relation("AttendanceApprovedBy", fields: [approvedById], references: [id])
+
+  @@unique([employeeId, attendanceDate])
+  @@index([branchId, attendanceDate])
+  @@index([branchId, approvalStatus])
+}
+
+model LeaveRequest {
+  id           String   @id @default(cuid())
+  employeeId   String
+  branchId     String
+  leaveType    String
+  startDate    DateTime @db.Date
+  endDate      DateTime @db.Date
+  totalDays    Decimal  @db.Decimal(5, 1)
+  reason       String
+  status       String   @default("PENDING")
+  approvedById String?
+  createdAt    DateTime @default(now())
+
+  employee   Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  branch     Branch   @relation(fields: [branchId], references: [id])
+  approvedBy User?    @relation(fields: [approvedById], references: [id])
+}
+
+model PayrollRecord {
+  id                    String       @id @default(cuid())
+  payrollNumber         String       @unique
+  employeeId            String
+  branchId              String
+  month                 Int
+  year                  Int
+  workingDays           Int
+  presentDays           Decimal      @db.Decimal(5, 1)
+  approvedPaidLeaveDays Decimal      @db.Decimal(5, 1)
+  overtimeHours         Decimal      @db.Decimal(6, 2)
+  baseEarned            Decimal      @db.Decimal(12, 2)
+  overtimePay           Decimal      @db.Decimal(12, 2)
+  allowances            Decimal      @default(0) @db.Decimal(12, 2)
+  deductions            Decimal      @default(0) @db.Decimal(12, 2)
+  netSalary             Decimal      @db.Decimal(12, 2)
+  paymentStatus         String       @default("PENDING")
+  paymentMode           PaymentMode?
+  paidAt                DateTime?
+  referenceNo           String?
+  generatedById         String
+  createdAt             DateTime     @default(now())
+
+  employee    Employee @relation(fields: [employeeId], references: [id])
+  branch      Branch   @relation(fields: [branchId], references: [id])
+  generatedBy User     @relation(fields: [generatedById], references: [id])
+
+  @@unique([employeeId, month, year])
+}
+
+// ============================================================================
+// MODULE 8: CUSTOMER RELATIONSHIP MANAGEMENT (CRM)
+// ============================================================================
+
+model Customer {
+  id               String    @id @default(cuid())
+  customerCode     String    @unique
+  name             String
+  phone            String    @unique
+  email            String?
+  homeBranchId     String?
+  loyaltyPoints    Int       @default(0)
+  totalSpent       Decimal   @default(0) @db.Decimal(14, 2)
+  visitCount       Int       @default(0)
+  preferences      String?
+  marketingConsent Boolean   @default(false)
+  consentUpdatedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  homeBranch         Branch?                        @relation(fields: [homeBranchId], references: [id])
+  salesOrders        SalesOrder[]
+  feedbacks          CustomerFeedback[]
+  complaints         Complaint[]
+  campaignRecipients PromotionalCampaignRecipient[]
+}
+
+model CustomerFeedback {
+  id                String   @id @default(cuid())
+  customerId        String?
+  branchId          String
+  salesOrderId      String?
+  rating            Int
+  foodQualityRating Int?
+  serviceRating     Int?
+  comments          String
+  createdAt         DateTime @default(now())
+
+  customer   Customer?   @relation(fields: [customerId], references: [id])
+  branch     Branch      @relation(fields: [branchId], references: [id])
+  salesOrder SalesOrder? @relation(fields: [salesOrderId], references: [id])
+}
+
+model Complaint {
+  id              String    @id @default(cuid())
+  complaintNumber String    @unique
+  customerId      String?
+  branchId        String
+  category        String
+  severity        String    @default("MEDIUM")
+  description     String
+  status          String    @default("OPEN")
+  assignedToId    String?
+  resolutionNotes String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  branch     Branch    @relation(fields: [branchId], references: [id])
+  assignedTo User?     @relation(fields: [assignedToId], references: [id])
+}
+
+model SpecialOffer {
+  id             String   @id @default(cuid())
+  code           String   @unique
+  title          String
+  description    String
+  discountType   String
+  discountValue  Decimal  @db.Decimal(10, 2)
+  minOrderAmount Decimal  @default(0) @db.Decimal(10, 2)
+  validFrom      DateTime
+  validTo        DateTime
+  branchId       String?
+  isActive       Boolean  @default(true)
+
+  branch    Branch?                  @relation(fields: [branchId], references: [id])
+  campaigns PromotionalCampaignLog[]
+}
+
+model PromotionalCampaignLog {
+  id                    String   @id @default(cuid())
+  offerId               String?
+  channel               String
+  title                 String
+  messageBody           String
+  targetCount           Int
+  consentedSentCount    Int
+  skippedNoConsentCount Int
+  status                String   @default("QUEUED")
+  sentById              String
+  createdAt             DateTime @default(now())
+
+  offer      SpecialOffer?                  @relation(fields: [offerId], references: [id])
+  sentBy     User                           @relation(fields: [sentById], references: [id])
+  recipients PromotionalCampaignRecipient[]
+}
+
+model PromotionalCampaignRecipient {
+  id             String  @id @default(cuid())
+  campaignId     String
+  customerId     String
+  phone          String
+  deliveryStatus String
+  reason         String?
+
+  campaign PromotionalCampaignLog @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer Customer               @relation(fields: [customerId], references: [id])
+}
+
+// ============================================================================
+// MODULE 9: QUALITY & FOOD SAFETY MANAGEMENT
+// ============================================================================
+
+model QualityCheck {
+  id               String         @id @default(cuid())
+  checkNumber      String         @unique
+  branchId         String
+  checkType        String
+  referenceType    String?
+  referenceId      String?
+  supplierId       String?
+  rawMaterialId    String?
+  productId        String?
+  batchNo          String?
+  checklistScore   Int            @default(100)
+  status           QualityOutcome @default(PASS)
+  findings         String
+  correctiveAction String?
+  checkedById      String
+  checkedAt        DateTime       @default(now())
+
+  branch      Branch       @relation(fields: [branchId], references: [id])
+  supplier    Supplier?    @relation(fields: [supplierId], references: [id])
+  rawMaterial RawMaterial? @relation(fields: [rawMaterialId], references: [id])
+  product     Product?     @relation(fields: [productId], references: [id])
+  checkedBy   User         @relation(fields: [checkedById], references: [id])
+
+  @@index([branchId, checkType, checkedAt])
+}
+
+model StorageTemperatureLog {
+  id            String   @id @default(cuid())
+  branchId      String
+  equipmentName String
+  targetMinC    Decimal  @db.Decimal(5, 2)
+  targetMaxC    Decimal  @db.Decimal(5, 2)
+  recordedTempC Decimal  @db.Decimal(5, 2)
+  status        String
+  recordedById  String
+  recordedAt    DateTime @default(now())
+
+  branch     Branch @relation(fields: [branchId], references: [id])
+  recordedBy User   @relation(fields: [recordedById], references: [id])
+
+  @@index([branchId, recordedAt])
+}
+
+model CleaningSchedule {
+  id                   String    @id @default(cuid())
+  branchId             String
+  areaName             String
+  frequency            String
+  scheduledDate        DateTime  @db.Date
+  completedAt          DateTime?
+  status               String    @default("PENDING")
+  assignedEmployeeName String
+  verifiedById         String?
+  notes                String?
+
+  branch     Branch @relation(fields: [branchId], references: [id])
+  verifiedBy User?  @relation(fields: [verifiedById], references: [id])
+}
+
+model EquipmentMaintenance {
+  id              String    @id @default(cuid())
+  branchId        String
+  equipmentCode   String    @unique
+  equipmentName   String
+  maintenanceType String
+  lastServiceDate DateTime?
+  nextServiceDue  DateTime
+  cost            Decimal   @default(0) @db.Decimal(12, 2)
+  status          String    @default("OK")
+  vendorName      String?
+  notes           String?
+
+  branch Branch @relation(fields: [branchId], references: [id])
+}
