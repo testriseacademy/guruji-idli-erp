@@ -38,7 +38,7 @@ export function useErpUser() {
 
 const DAILY_ITEMS: { module: ErpModuleKey; title: string; href: string; icon: React.ReactNode }[] = [
   { module: "DASHBOARD", title: "Sales & Profit Home", href: "/dashboard", icon: <LayoutDashboard className="w-4 h-4" /> },
-  { module: "POS_SALES", title: "Daily Sales & Odoo", href: "/pos", icon: <ReceiptIndianRupee className="w-4 h-4" /> },
+  { module: "POS_SALES", title: "Daily Sales & Adhik", href: "/pos", icon: <ReceiptIndianRupee className="w-4 h-4" /> },
   { module: "INVENTORY", title: "Stock & Batter Cap.", href: "/inventory", icon: <Boxes className="w-4 h-4" /> },
   { module: "PURCHASE", title: "Purchase & Suppliers", href: "/purchase", icon: <ShoppingCart className="w-4 h-4" /> },
   { module: "PRODUCTION", title: "Kitchen & Batter", href: "/production", icon: <Factory className="w-4 h-4" /> },
@@ -278,7 +278,7 @@ export default function ErpShell({
                     className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold transition"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
-                    <span>New Bill / Odoo</span>
+                    <span>New Bill / Adhik</span>
                   </Link>
                 )}
                 {hasPermission(user, "BRANCHES", "canCreate") && user.scope === "ALL" && (

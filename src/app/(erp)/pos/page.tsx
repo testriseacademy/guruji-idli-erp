@@ -23,6 +23,7 @@ export default function PosPage() {
   const [tab, setTab] = useState<"pos" | "odoo">("pos");
   const [odooData, setOdooData] = useState<any>(null);
   const [odooCsv, setOdooCsv] = useState("");
+  const [attCsv, setAttCsv] = useState("");
   const [odooCfg, setOdooCfg] = useState({
     odooUrl: "",
     odooDb: "",
@@ -38,7 +39,7 @@ export default function PosPage() {
     if (branchId) params.set("branchId", branchId);
     const [salesRes, odooRes] = await Promise.all([
       fetch(`/api/sales?${params.toString()}`),
-      fetch(`/api/integrations/odoo?${params.toString()}`),
+      fetch(`/api/integrations/adhik?${params.toString()}`),
     ]);
     if (salesRes.ok) {
       const json = await salesRes.json();
@@ -137,17 +138,36 @@ export default function PosPage() {
   async function importOdooCsv() {
     setMsg("");
     setErr("");
-    const res = await fetch("/api/integrations/odoo", {
+    const res = await fetch("/api/integrations/adhik", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "IMPORT_CSV", branchId, csvText: odooCsv }),
     });
     const json = await res.json();
     if (!res.ok) {
-      setErr(typeof json.error === "string" ? json.error : "Odoo CSV import failed");
+      setErr(typeof json.error === "string" ? json.error : "Adhik billing import failed");
       return;
     }
-    setMsg(json.log?.summary || `Imported ${json.importedCount} Odoo bills.`);
+    setMsg(json.log?.summary || `Imported ${json.importedCount} Adhik bills.`);
+    setOdooCsv("");
+    load();
+  }
+
+  async function importAdhikAttendanceCsv() {
+    setMsg("");
+    setErr("");
+    const res = await fetch("/api/integrations/adhik", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "IMPORT_ATTENDANCE_CSV", branchId, csvText: attCsv }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      setErr(typeof json.error === "string" ? json.error : "Adhik fingerprint import failed");
+      return;
+    }
+    setMsg(json.log?.summary || `Imported ${json.importedCount} fingerprint punches.`);
+    setAttCsv("");
     load();
   }
 
@@ -155,35 +175,53 @@ export default function PosPage() {
     e.preventDefault();
     setMsg("");
     setErr("");
-    const res = await fetch("/api/integrations/odoo", {
+    const res = await fetch("/api/integrations/adhik", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "SAVE_CONFIG", branchId, ...odooCfg }),
+      body: JSON.stringify({
+        action: "SAVE_CONFIG",
+        branchId,
+        adhikUrl: odooCfg.odooUrl,
+        adhikDeviceId: odooCfg.odooDb,
+        adhikUsername: odooCfg.odooUsername,
+        adhikApiKey: odooCfg.odooApiKey,
+        adhikMachineLabel: odooCfg.odooPosShopName,
+      }),
     });
     const json = await res.json();
     if (!res.ok) {
-      setErr(typeof json.error === "string" ? json.error : "Could not save Odoo config");
+      setErr(typeof json.error === "string" ? json.error : "Could not save Adhik connection");
       return;
     }
-    setMsg("Odoo server connection saved. Click 'Sync Live from Odoo' whenever ready.");
+    setMsg("Adhik App machine connection saved (ready for live sync once approved).");
     load();
   }
 
   async function syncLiveOdoo() {
     setMsg("");
     setErr("");
-    const res = await fetch("/api/integrations/odoo", {
+    const res = await fetch("/api/integrations/adhik", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "SYNC_LIVE_ODOO" }),
+      body: JSON.stringify({ action: "SYNC_LIVE", branchId }),
     });
     const json = await res.json();
     if (!res.ok) {
-      setErr(typeof json.error === "string" ? json.error : "Live Odoo sync failed");
+      setErr(typeof json.error === "string" ? json.error : "Live Adhik sync failed");
       return;
     }
-    setMsg(json.log?.summary || "Odoo sync completed.");
+    setMsg(json.log?.summary || "Adhik sync completed.");
     load();
+  }
+
+  function loadSampleAttCsv() {
+    setAttCsv(
+      [
+        "employee_code,date,punch_in,punch_out,status",
+        `GI-EMP-004,${new Date().toISOString().slice(0, 10)},07:02,16:05,PRESENT`,
+        `GI-EMP-005,${new Date().toISOString().slice(0, 10)},06:55,15:50,PRESENT`,
+      ].join("\n")
+    );
   }
 
   function loadSampleOdooCsv() {
@@ -202,8 +240,8 @@ export default function PosPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Counter, Online & Odoo POS Billing (GST)"
-        subtitle="Built-in Counter POS + Live Odoo Billing Sync & CSV Import (Auto Stock & Finance Sync)"
+        title="Counter, Online & Adhik Machine Billing (GST)"
+        subtitle="Built-in Counter POS + Adhik Billing & Fingerprint Machine Sync (Live Ready & Past CSV Import)"
         actions={
           <select
             value={branchId}
@@ -237,7 +275,7 @@ export default function PosPage() {
             tab === "odoo" ? "bg-orange-600 text-white" : "bg-white border border-slate-200 text-slate-600"
           }`}
         >
-          Odoo Billing Sync & Import ({odooData?.syncedOrdersCount ?? 0} Synced Bills)
+          Adhik Machine Sync & Import ({odooData?.syncedOrdersCount ?? 0} Synced Bills)
         </button>
       </div>
 
@@ -247,16 +285,16 @@ export default function PosPage() {
       {tab === "odoo" && (
         <div className="space-y-6">
           <AlertBanner
-            title="Odoo Billing Bridge Ready"
-            message="Guruji Idli can continue billing in Odoo at the counter and pull bills into this ERP via Live Odoo JSON-RPC API or CSV Export Upload. Duplicate Odoo receipt numbers are automatically skipped while Branch Inventory, Daily Reconciliation, and Finance P&L update atomically."
+            title="Adhik App Integration Ready (Billing + Fingerprint Machines)"
+            message="Ready to pull Live & Past data from Guruji Idli's Adhik Billing Machines and Fingerprint Presenty Machines once client approves API access. Until live API credentials are supplied, import past/daily CSV exports below — duplicates are automatically skipped and Stock, Attendance & Finance update cleanly."
             tone="info"
           />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-900">1. Import Odoo POS / Invoice CSV Export</h2>
+                <h2 className="text-sm font-bold text-slate-900">1. Adhik Billing Machine — Past / Daily CSV Import</h2>
                 <button type="button" onClick={loadSampleOdooCsv} className="text-xs font-semibold text-orange-600 hover:underline">
-                  Load Sample Odoo CSV
+                  Load Sample Billing CSV
                 </button>
               </div>
               <input
@@ -272,7 +310,7 @@ export default function PosPage() {
                 rows={6}
                 value={odooCsv}
                 onChange={(e) => setOdooCsv(e.target.value)}
-                placeholder="Paste Odoo POS export CSV (order_ref,order_date,branch_code,sku,qty,unit_price,gst_rate,payment_mode,customer_phone)"
+                placeholder="Paste Adhik Billing Machine CSV (order_ref,order_date,branch_code,sku,qty,unit_price,gst_rate,payment_mode,customer_phone)"
                 className="w-full p-3 border rounded-lg text-xs font-mono"
               />
               <button
@@ -282,13 +320,13 @@ export default function PosPage() {
                 className="w-full py-2.5 rounded-lg bg-orange-600 hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2"
               >
                 <Upload className="w-4 h-4" />
-                <span>Import Odoo Bills into ERP & Update Stock</span>
+                <span>Import Adhik Bills & Update Stock</span>
               </button>
             </div>
 
             <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-bold text-slate-900">2. Live Odoo Server Connection (JSON-RPC API)</h2>
+                <h2 className="text-sm font-bold text-slate-900">2. Adhik Live Machine API (Ready for Approval)</h2>
                 <button
                   type="button"
                   onClick={syncLiveOdoo}
@@ -299,35 +337,69 @@ export default function PosPage() {
                 </button>
               </div>
               <form onSubmit={saveOdooConfig} className="space-y-2.5 text-xs">
-                <FormField label="Odoo Server URL" required>
+                <FormField label="Adhik API Server URL" required>
                   <input required value={odooCfg.odooUrl} onChange={(e) => setOdooCfg({ ...odooCfg, odooUrl: e.target.value })} className="w-full px-3 py-2 border rounded-lg" />
                 </FormField>
                 <div className="grid grid-cols-2 gap-2">
-                  <FormField label="Odoo Database Name" required>
+                  <FormField label="Device / Branch ID" required>
                     <input required value={odooCfg.odooDb} onChange={(e) => setOdooCfg({ ...odooCfg, odooDb: e.target.value })} className="w-full px-3 py-2 border rounded-lg" />
                   </FormField>
-                  <FormField label="Odoo Username / Email" required>
+                  <FormField label="Adhik Username / Email" required>
                     <input required value={odooCfg.odooUsername} onChange={(e) => setOdooCfg({ ...odooCfg, odooUsername: e.target.value })} className="w-full px-3 py-2 border rounded-lg" />
                   </FormField>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <FormField label="Odoo API Key / Password" required>
+                  <FormField label="Adhik API Key / Token" required>
                     <input required type="password" value={odooCfg.odooApiKey} onChange={(e) => setOdooCfg({ ...odooCfg, odooApiKey: e.target.value })} className="w-full px-3 py-2 border rounded-lg" />
                   </FormField>
-                  <FormField label="Odoo POS Shop Name (Optional)">
+                  <FormField label="Machine Type / Label (Optional)">
                     <input value={odooCfg.odooPosShopName} onChange={(e) => setOdooCfg({ ...odooCfg, odooPosShopName: e.target.value })} className="w-full px-3 py-2 border rounded-lg" />
                   </FormField>
                 </div>
                 <button type="submit" className="w-full py-2 rounded-lg bg-slate-900 text-white font-semibold">
-                  Save Odoo API Connection
+                  Save Adhik Connection
                 </button>
               </form>
               {(odooData?.configs ?? []).length > 0 && (
                 <div className="text-[11px] bg-slate-50 p-2.5 rounded-lg border">
-                  Saved Connection: <strong>{odooData.configs[0].odooUrl}</strong> (DB: {odooData.configs[0].odooDb}, Key: {odooData.configs[0].odooApiKey})
+                  Saved Connection: <strong>{odooData.configs[0].odooUrl}</strong> (Device: {odooData.configs[0].odooDb}, Key: {odooData.configs[0].odooApiKey})
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-slate-900">3. Adhik Fingerprint Presenty Machine — Past / Daily Punch Import</h2>
+              <button type="button" onClick={loadSampleAttCsv} className="text-xs font-semibold text-orange-600 hover:underline">
+                Load Sample Punch CSV
+              </button>
+            </div>
+            <input
+              type="file"
+              accept=".csv,.txt"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (f) setAttCsv(await f.text());
+              }}
+              className="text-xs block w-full"
+            />
+            <textarea
+              rows={4}
+              value={attCsv}
+              onChange={(e) => setAttCsv(e.target.value)}
+              placeholder="employee_code,date,punch_in,punch_out,status"
+              className="w-full p-3 border rounded-lg text-xs font-mono"
+            />
+            <button
+              type="button"
+              disabled={!attCsv.trim()}
+              onClick={importAdhikAttendanceCsv}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center justify-center gap-2"
+            >
+              <Upload className="w-4 h-4" />
+              <span>Import Fingerprint Punches & Auto-Approve for Salary</span>
+            </button>
           </div>
 
           <DataTable

@@ -266,7 +266,7 @@ export default function DashboardPage() {
             <StatCard
               label={`Sales (${periodLabel})`}
               value={formatCurrency(data.kpis.monthlyRevenue)}
-              subtext="Counter + Online + Odoo"
+              subtext="Counter + Online + Adhik"
               tone="blue"
               icon={<TrendingUp className="w-5 h-5 text-sky-600" />}
             />
@@ -292,7 +292,7 @@ export default function DashboardPage() {
                 className="flex items-center justify-center gap-2 p-3.5 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-sm font-semibold shadow-sm transition"
               >
                 <PlusCircle className="w-4 h-4" />
-                <span>New Bill / Sync Odoo</span>
+                <span>New Bill / Adhik Sync</span>
               </Link>
             )}
             {hasPermission(user, "BRANCHES", "canView") && (

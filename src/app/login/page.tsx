@@ -52,13 +52,13 @@ export default function LoginPage() {
             <h1 className="text-3xl font-bold tracking-tight mb-3">Guruji Idli ERP</h1>
             <p className="text-orange-100 text-sm leading-relaxed mb-8">
               One simple dashboard to check today&apos;s sales across FC Road, Navsahyadri Kothrud,
-              and Bhelkenagar Kothrud — along with Central Kitchen batter production, Odoo billing
+              and Bhelkenagar Kothrud — along with Central Kitchen batter production, Adhik machine
               sync, and daily profit.
             </p>
             <div className="space-y-3 text-sm">
               {[
                 "Daily & Monthly Shop-Wise Sales at a Glance",
-                "Direct Odoo Billing Sync & Built-in POS",
+                "Adhik Billing & Fingerprint Machine Sync",
                 "Central Kitchen Batter & Dispatch Control",
                 "Closing Stock Check & Full Profit Report",
               ].map((item) => (
